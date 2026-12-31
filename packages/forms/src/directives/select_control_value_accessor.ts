@@ -49,6 +49,34 @@ function _extractId(valueString: string): string {
 }
 
 /**
+ * Setting the `value` property of a select element doesn't change its markup, so the server has to
+ * set the `selected` attribute for the selection to be part of the serialized HTML.
+ */
+function _reflectSelectedAttribute(
+  renderer: Renderer2,
+  select: HTMLSelectElement,
+  valueString: string,
+): void {
+  const options = Array.from(select.querySelectorAll('option'));
+  // Like the `value` property, pick the first match: with more than one `selected` attribute, the
+  // browser would show the last one.
+  const match = options.find((option) => option.value === valueString);
+
+  // Without a match, keep the attributes from the template, e.g. on a placeholder option.
+  if (!match) {
+    return;
+  }
+
+  for (const option of options) {
+    if (option === match) {
+      renderer.setAttribute(option, 'selected', '');
+    } else {
+      renderer.removeAttribute(option, 'selected');
+    }
+  }
+}
+
+/**
  * @description
  * The `ControlValueAccessor` for writing select control values and listening to select control
  * changes. The value accessor is used by the `FormControlDirective`, `FormControlName`, and
@@ -148,6 +176,14 @@ export class SelectControlValueAccessor
   private readonly appRefInjector = inject(ApplicationRef).injector;
   private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
+  // Only needed to serialize the selection on the server.
+  private readonly serverHost =
+    typeof ngServerMode !== 'undefined' && ngServerMode
+      ? {
+          element: inject<ElementRef<HTMLSelectElement>>(ElementRef).nativeElement,
+          renderer: inject(Renderer2),
+        }
+      : null;
   private _queuedWrite = false;
 
   /**
@@ -177,18 +213,20 @@ export class SelectControlValueAccessor
 
     this._queuedWrite = true;
 
-    afterNextRender(
-      {
-        write: () => {
-          if (this.destroyRef.destroyed) {
-            return;
-          }
-          this._queuedWrite = false;
-          this.writeValue(this.value);
-        },
-      },
-      {injector: this.appRefInjector},
-    );
+    const write = () => {
+      if (this.destroyRef.destroyed) {
+        return;
+      }
+      this._queuedWrite = false;
+      this.writeValue(this.value);
+    };
+
+    // `afterNextRender` callbacks don't run on the server.
+    if (typeof ngServerMode !== 'undefined' && ngServerMode) {
+      queueMicrotask(write);
+    } else {
+      afterNextRender({write}, {injector: this.appRefInjector});
+    }
   }
 
   /**
@@ -203,6 +241,10 @@ export class SelectControlValueAccessor
     const id: string | null = this._getOptionId(value);
     const valueString = _buildValueString(id, value);
     this.setProperty('value', valueString);
+
+    if (typeof ngServerMode !== 'undefined' && ngServerMode) {
+      _reflectSelectedAttribute(this.serverHost!.renderer, this.serverHost!.element, valueString);
+    }
   }
 
   /**

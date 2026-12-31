@@ -38,6 +38,7 @@ ts_project(
         "//packages/compiler",
         "//packages/core",
         "//packages/core/testing",
+        "//packages/forms",
         "//packages/localize",
         "//packages/localize/init",
         "//packages/platform-browser",

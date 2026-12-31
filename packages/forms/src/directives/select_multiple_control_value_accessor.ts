@@ -290,6 +290,15 @@ export class ɵNgSelectMultipleOption implements OnDestroy {
   /** @internal */
   _setSelected(selected: boolean) {
     this._renderer.setProperty(this._element.nativeElement, 'selected', selected);
+
+    // The `selected` property isn't serialized, unlike the attribute.
+    if (typeof ngServerMode !== 'undefined' && ngServerMode) {
+      if (selected) {
+        this._renderer.setAttribute(this._element.nativeElement, 'selected', '');
+      } else {
+        this._renderer.removeAttribute(this._element.nativeElement, 'selected');
+      }
+    }
   }
 
   /** @docs-private */
